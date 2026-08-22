@@ -1,0 +1,32 @@
+pipeline {
+    agent any
+    environment {
+        REGISTRY = 'crpi-sc9pyqawfsowg18o.cn-beijing.personal.cr.aliyuncs.com'
+        NAMESPACE = 'study_sp'
+        IMAGE = 'demo-app'
+        VERSION = "v${BUILD_NUMBER}"     // 每次构建用构建号当版本
+    }
+    stages {
+        stage('Build & Push') {
+            steps {
+                // 用 Kaniko 构建镜像并推送到阿里云（Kaniko 配置见 Jenkins 部署文档）
+                sh """
+                    /kaniko/executor -f Dockerfile -c . \
+                        --destination=${REGISTRY}/${NAMESPACE}/${IMAGE}:${VERSION} \
+                        --build-arg VERSION=${VERSION}
+                """
+            }
+        }
+        stage('Update K8s YAML') {
+            steps {
+                // 更新 deployment.yaml 里的镜像 tag，推回 GitHub，ArgoCD 会自动同步
+                sh """
+                    sed -i "s|image: .*demo-app:.*|image: ${REGISTRY}/${NAMESPACE}/${IMAGE}:${VERSION}|" k8s/deployment.yaml
+                    git add k8s/deployment.yaml
+                    git commit -m "update image to ${VERSION}" || true
+                    git push origin main
+                """
+            }
+        }
+    }
+}
